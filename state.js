@@ -8,14 +8,15 @@ const CFG=window.EMV_CONFIG={
   bank:{name:'Emevine Perfumes Ltd',bank:'Your Bank Plc',acct:'0123456789'},
   freeShipAbove:100000,
   zones:{'Lagos Mainland':2500,'Lagos Island':3500,'Abuja / Port Harcourt':5500,'Other States':7000},
-  tiers:[{min:24,off:.35},{min:6,off:.2}],bizMinOff:.2,commission:.05,
+  tiers:[{min:24,off:.35},{min:6,off:.2}],bizMinOff:.2,
+  tierBasis:'item',                           // 'item' = quantity of each product decides the discount; 'order' = total units in the order decide it
   distributorSubaccount:'ACCT_xxxxxxxx'       // Paystack subaccount_code for regional distributor settlements
 };
 const STAGES=['Pending Payment','Confirmed','Packaged','Out for Delivery','Delivered'];
 const seed=()=>({v:1,seq:1000,
   users:[
    {id:'U1',type:'individual',name:'Ada Okafor',email:'ada@demo.ng',phone:'08030000001',pass:'demo',addresses:['12 Admiralty Way, Lekki'],wishlist:['P02'],points:240},
-   {id:'U2',type:'business',name:'Tunde Bello',biz:'Bello Beauty Hub',cac:'RC1234567',bizType:'Boutique',tin:'',addr:'5 Allen Avenue, Ikeja',state:'Lagos',email:'biz@demo.ng',phone:'08030000002',pass:'demo',addresses:['5 Allen Avenue, Ikeja'],wishlist:[],points:0,manager:'Chioma, WhatsApp 0803 000 0099'}],
+   {id:'U2',type:'business',name:'Tunde Bello',biz:'Bello Beauty Hub',bizType:'Boutique',addr:'5 Allen Avenue, Ikeja',state:'Lagos',email:'biz@demo.ng',phone:'08030000002',pass:'demo',addresses:['5 Allen Avenue, Ikeja'],wishlist:[],points:0,manager:'Chioma, WhatsApp 0803 000 0099'}],
   staff:[
    {id:'S0',name:'Emeka (Owner)',role:'admin',pin:'1111',active:true,code:'',sub:''},
    {id:'S1',name:'Funke',role:'sales',pin:'2222',active:true,code:'FUNKE5',sub:'ACCT_funke_demo'},
@@ -25,7 +26,7 @@ const seed=()=>({v:1,seq:1000,
   promos:[{code:'WELCOME10',pct:10},{code:'FUNKE5',pct:5,staff:'S1'}],
   orders:[],audit:[],batches:[],cart:[],promo:'',zone:'Lagos Mainland',session:null});
 let S;try{S=JSON.parse(localStorage.getItem(KEY));if(!S||S.v!==1)S=seed()}catch(e){S=seed()}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S));return true}catch(e){return false}};
 const E=window.EMV={cfg:CFG,STAGES,save,
   get s(){return S},
   fmt:n=>'₦'+Math.round(n||0).toLocaleString('en-NG'),
@@ -44,7 +45,8 @@ const E=window.EMV={cfg:CFG,STAGES,save,
   logout(){S.session=null;save()},
   // Cart + pricing
   calc(d){const biz=d.biz!==undefined?d.biz:this.isBiz();
-    const items=d.lines.map(l=>{const p=this.prod(l.id);return{id:p.id,name:p.name+' '+p.size,qty:l.qty,retail:p.price,unit:this.unit(p,l.qty,biz)}});
+    const units=d.lines.reduce((a,l)=>a+l.qty,0);
+    const items=d.lines.map(l=>{const p=this.prod(l.id),q=CFG.tierBasis==='order'?units:l.qty;return{id:p.id,name:p.name+' '+p.size,qty:l.qty,retail:p.price,unit:this.unit(p,q,biz),off:this.off(q,biz)}});
     const retail=items.reduce((a,i)=>a+i.retail*i.qty,0),sub=items.reduce((a,i)=>a+i.unit*i.qty,0);
     const pr=S.promos.find(x=>x.code===(d.promo||'').trim().toUpperCase());
     const promoOff=pr?Math.round(sub*pr.pct/100):0,after=sub-promoOff;

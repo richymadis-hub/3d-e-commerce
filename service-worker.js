@@ -1,4 +1,4 @@
-const V='emv-v1',STATIC=['/','/index.html','/dashboard.html','/styles.css','/catalog.js','/state.js','/app.js','/offline.html','/manifest.json','/icons/icon.svg'];
+const V='emv-v2',STATIC=['/','/index.html','/dashboard.html','/styles.css','/catalog.js','/state.js','/app.js','/offline.html','/manifest.json','/icons/icon.svg','/icons/logo-mark.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(STATIC)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==V).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
 const live=u=>u.pathname.startsWith('/api/')||u.pathname.startsWith('/.netlify/')||u.hostname.includes('paystack');
