@@ -8,11 +8,18 @@ const CFG=window.EMV_CONFIG={
   bank:{name:'Emevine Perfumes Ltd',bank:'Your Bank Plc',acct:'0123456789'},
   freeShipAbove:100000,
   zones:{'Lagos Mainland':2500,'Lagos Island':3500,'Abuja / Port Harcourt':5500,'Other States':7000},
-  tiers:[{min:24,off:.35},{min:6,off:.2}],bizMinOff:.2,
+  // DISCOUNT POLICY: standard discounts are 5% (6+ of an item) and 15% (24+ of an item). 15% is the hard ceiling.
+  // Anything higher is only possible through an authorized promo or referral code created by the Super Admin.
+  tiers:[{min:24,off:.15},{min:6,off:.05}],bizMinOff:.05,maxStdOff:.15,
   tierBasis:'item',                           // 'item' = quantity of each product decides the discount; 'order' = total units in the order decide it
-  distributorSubaccount:'ACCT_xxxxxxxx'       // Paystack subaccount_code for regional distributor settlements
+  distributorSubaccount:'ACCT_xxxxxxxx',      // Paystack subaccount_code for regional distributor settlements
+  demoAccess:true                             // shows one-tap demo sign-in buttons. Set to false before going live.
 };
 const STAGES=['Pending Payment','Confirmed','Packaged','Out for Delivery','Delivered'];
+// Staff sign-in groups. Role keys are unchanged so saved data keeps working.
+// Super Admin = admin | Staff = sales (POS) and dispatch | Procurement = inventory and production
+const GROUPS={admin:'Super Admin',staff:'Staff',procurement:'Procurement'};
+const ROLE_GROUP={admin:'admin',sales:'staff',dispatch:'staff',inventory:'procurement'};
 const seed=()=>({v:1,seq:1000,
   users:[
    {id:'U1',type:'individual',name:'Ada Okafor',email:'ada@demo.ng',phone:'08030000001',pass:'demo',addresses:['12 Admiralty Way, Lekki'],wishlist:['P02'],points:240},
@@ -20,27 +27,27 @@ const seed=()=>({v:1,seq:1000,
   staff:[
    {id:'S0',name:'Emeka (Owner)',role:'admin',pin:'1111',active:true,code:'',sub:''},
    {id:'S1',name:'Funke',role:'sales',pin:'2222',active:true,code:'FUNKE5',sub:'ACCT_funke_demo'},
-   {id:'S2',name:'Ibrahim',role:'inventory',pin:'3333',active:true,code:'',sub:''},
+   {id:'S2',name:'Ibrahim (Procurement)',role:'inventory',pin:'3333',active:true,code:'',sub:''},
    {id:'S3',name:'Segun',role:'dispatch',pin:'4444',active:true,code:'',sub:''}],
   products:JSON.parse(JSON.stringify(window.EMV_CATALOG)),
-  promos:[{code:'WELCOME10',pct:10},{code:'FUNKE5',pct:5,staff:'S1'}],
+  promos:[{code:'WELCOME10',pct:10,by:'Emeka (Owner)'},{code:'FUNKE5',pct:5,staff:'S1',by:'Emeka (Owner)'}],
   orders:[],audit:[],batches:[],cart:[],promo:'',zone:'Lagos Mainland',session:null});
 let S;try{S=JSON.parse(localStorage.getItem(KEY));if(!S||S.v!==1)S=seed()}catch(e){S=seed()}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S));return true}catch(e){return false}};
-const E=window.EMV={cfg:CFG,STAGES,save,
+const E=window.EMV={cfg:CFG,STAGES,GROUPS,ROLE_GROUP,save,
   get s(){return S},
   fmt:n=>'₦'+Math.round(n||0).toLocaleString('en-NG'),
   user(){return S.session&&S.session.kind==='user'?S.users.find(u=>u.id===S.session.id)||null:null},
   staff(){const s=S.session&&S.session.kind==='staff'?S.staff.find(u=>u.id===S.session.id):null;return s&&s.active?s:null},
   isBiz(){const u=this.user();return !!u&&u.type==='business'},
-  off(q,biz=this.isBiz()){const t=CFG.tiers.find(t=>q>=t.min);let o=t?t.off:0;return biz?Math.max(o,CFG.bizMinOff):o},
+  off(q,biz=this.isBiz()){const t=CFG.tiers.find(t=>q>=t.min);let o=t?t.off:0;o=biz?Math.max(o,CFG.bizMinOff):o;return Math.min(o,CFG.maxStdOff)}, // standard discounts never exceed the 15% ceiling
   unit(p,q,biz){return Math.round(p.price*(1-this.off(q,biz)))},
   stockState(p){return p.stock<=0?'Out of Stock':p.stock<=p.low?'Low Stock':'In Stock'},
   prod(id){return S.products.find(p=>p.id===id)},
   log(action,detail){const st=this.staff(),u=this.user();S.audit.unshift({t:new Date().toISOString(),by:st?st.name+' ('+st.role+')':u?u.name:'system',action,detail});S.audit.length=Math.min(S.audit.length,300);save()},
   // Auth
   login(email,pass){const u=S.users.find(x=>x.email.toLowerCase()===email.trim().toLowerCase()&&x.pass===pass);if(!u)return false;S.session={kind:'user',id:u.id};save();return true},
-  staffLogin(id,pin){const s=S.staff.find(x=>x.id===id&&x.pin===pin&&x.active);if(!s)return false;S.session={kind:'staff',id};save();this.log('Staff sign-in',s.name);return true},
+  staffLogin(id,pin,group){const s=S.staff.find(x=>x.id===id&&x.pin===pin&&x.active);if(!s)return false;if(group&&ROLE_GROUP[s.role]!==group)return false;S.session={kind:'staff',id};save();this.log('Staff sign-in',s.name);return true},
   register(d){if(S.users.some(u=>u.email.toLowerCase()===d.email.toLowerCase()))return 'That email already has an account. Sign in instead.';const u={id:'U'+Date.now(),addresses:d.addr?[d.addr]:[],wishlist:[],points:0,...d};S.users.push(u);S.session={kind:'user',id:u.id};save();return ''},
   logout(){S.session=null;save()},
   // Cart + pricing
